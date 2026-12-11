@@ -254,6 +254,20 @@ fun RedRouteApp(viewModel: RedRouteViewModel) {
         }
 
         composable(Routes.CUSTOMER_SHELL) {
+            if (session.activeRole != UserRole.CUSTOMER || session.activeUserId == null) {
+                LaunchedEffect(session.activeRole, session.activeUserId) {
+                    val destination = when (session.activeRole) {
+                        UserRole.ADMIN -> Routes.ADMIN_SHELL
+                        UserRole.DRIVER -> Routes.DRIVER_SHELL
+                        else -> Routes.ROLE_SELECTION
+                    }
+                    navController.navigate(destination) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+                return@composable
+            }
+
             if (selectedCustomerTab != Routes.TAB_HOME) {
                 BackHandler { selectedCustomerTab = Routes.TAB_HOME }
             }
@@ -516,6 +530,20 @@ fun RedRouteApp(viewModel: RedRouteViewModel) {
         }
 
         composable(Routes.DRIVER_SHELL) {
+            if (session.activeRole != UserRole.DRIVER || session.activeUserId == null) {
+                LaunchedEffect(session.activeRole, session.activeUserId) {
+                    val destination = when (session.activeRole) {
+                        UserRole.ADMIN -> Routes.ADMIN_SHELL
+                        UserRole.CUSTOMER -> Routes.CUSTOMER_SHELL
+                        else -> Routes.ROLE_SELECTION
+                    }
+                    navController.navigate(destination) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+                return@composable
+            }
+
             if (selectedDriverTab != Routes.DRIVER_TAB_HOME) {
                 BackHandler { selectedDriverTab = Routes.DRIVER_TAB_HOME }
             }

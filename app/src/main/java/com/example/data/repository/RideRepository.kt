@@ -30,9 +30,11 @@ import com.example.data.model.VehicleCategory
 import com.example.data.model.VehicleWithDriver
 import com.example.data.model.VerificationStatus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -64,7 +66,14 @@ class RideRepository(internal val dao: RedRouteDao) {
 
     val admin: AdminRepositoryModule = AdminRepositoryModule(dao = dao, coreRepository = this)
 
-    val session: Flow<UserSession> = dao.observeSession().map { it?.toDomain() ?: UserSession() }
+    private val _liveSession = MutableStateFlow<UserSession?>(null)
+
+    val session: Flow<UserSession> = combine(
+        dao.observeSession().map { it?.toDomain() }.onStart { emit(null) },
+        _liveSession
+    ) { dbSession, live ->
+        live ?: dbSession ?: UserSession()
+    }
     val users: Flow<List<User>> = dao.observeUsers().map { list -> list.map { it.toDomain() } }
     val customers: Flow<List<Customer>> = dao.observeCustomers().map { list -> list.map { it.toDomain() } }
     val drivers: Flow<List<Driver>> = dao.observeDrivers().map { list -> list.map { it.toDomain() } }
@@ -73,6 +82,11 @@ class RideRepository(internal val dao: RedRouteDao) {
     val subscriptions: Flow<List<Subscription>> = dao.observeSubscriptions().map { list -> list.map { it.toDomain() } }
     val payments: Flow<List<Payment>> = dao.observePayments().map { list -> list.map { it.toDomain() } }
     val allMessages: Flow<List<Message>> = dao.observeAllMessages().map { list -> list.map { it.toDomain() } }
+
+    private suspend fun persistSession(updated: UserSession) {
+        dao.saveSession(updated.toEntity())
+        _liveSession.value = updated
+    }
 
     suspend fun ensureSeeded() {
         if (dao.getUserCount() == 0) {
@@ -89,9 +103,8 @@ class RideRepository(internal val dao: RedRouteDao) {
             dao.insertWhatsAppInquiries(DemoSeedData.demoWhatsAppInquiries.map { it.toEntity() })
             dao.saveAdminSettings(DemoSeedData.defaultAdminSettings.toEntity())
             dao.insertAdminNotificationLogs(DemoSeedData.demoAdminNotificationLogs.map { it.toEntity() })
-            dao.saveSession(
-                SessionEntity(
-                    id = 1,
+            persistSession(
+                UserSession(
                     activeUserId = null,
                     activeRole = null,
                     hasSeenWelcome = false,
@@ -101,16 +114,16 @@ class RideRepository(internal val dao: RedRouteDao) {
                 )
             )
         } else {
-            // Ensure hidden admin account & Part 3 defaults exist even across upgrades
-            if (dao.findUserByEmail(HIDDEN_ADMIN_EMAIL) == null) {
-                DemoSeedData.demoUsers.firstOrNull { it.role == UserRole.ADMIN }?.let {
-                    dao.insertUser(it.toEntity())
-                }
-            }
             if (dao.getAdminSettingsOnce() == null) {
                 dao.saveAdminSettings(DemoSeedData.defaultAdminSettings.toEntity())
             }
+            if (_liveSession.value == null) {
+                _liveSession.value = dao.getSessionOnce()?.toDomain() ?: UserSession()
+            }
         }
+        // Admin must NEVER exist inside the Customer database or Customer/Driver user records
+        dao.deleteCustomerByEmail(HIDDEN_ADMIN_EMAIL)
+        dao.deleteUserByEmail(HIDDEN_ADMIN_EMAIL)
         enforceAllExpiredSubscriptions()
     }
 
@@ -184,8 +197,8 @@ class RideRepository(internal val dao: RedRouteDao) {
     }
 
     suspend fun markWelcomeSeen() {
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(current.copy(hasSeenWelcome = true).toEntity())
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(current.copy(hasSeenWelcome = true))
     }
 
     suspend fun updateSettings(
@@ -193,51 +206,53 @@ class RideRepository(internal val dao: RedRouteDao) {
         promoEnabled: Boolean,
         autoAdvanceDemo: Boolean
     ) {
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(
             current.copy(
                 pushNotificationsEnabled = pushEnabled,
                 promoAlertsEnabled = promoEnabled,
                 autoAdvanceDemoBooking = autoAdvanceDemo
-            ).toEntity()
+            )
         )
     }
 
     // ==================== MODULAR HIDDEN ADMIN AUTHENTICATION (PART 3) ====================
 
     /**
-     * Checks if the submitted login email matches the hidden Admin ID.
-     * Modular local auth boundary — designed to be swapped cleanly to Supabase Auth later.
-     * Returns null if email is NOT the hidden admin ID so normal Customer/Driver auth proceeds.
+     * Checks FIRST whether the entered email is exactly admin@gmail.com.
+     * Validates directly against the seeded local mock Admin credential (never runs Customer/Driver auth,
+     * never requires Admin registration, and never reads/writes the Customer database).
+     * Modular boundary so Supabase Auth can replace this cleanly later.
      */
     private suspend fun authenticateHiddenAdminIfMatched(email: String, password: String): AuthResult? {
         val cleanEmail = email.trim()
         if (!cleanEmail.equals(HIDDEN_ADMIN_EMAIL, ignoreCase = true)) {
             return null
         }
-        val adminUser = dao.findUserByEmail(cleanEmail)?.toDomain()
-        if (adminUser == null || adminUser.role != UserRole.ADMIN || !adminUser.isActive) {
-            return AuthResult.Error("Invalid credentials. Please check your email and password.")
+        val demoAdmin = DemoSeedData.demoAdminAccount
+        if (password != demoAdmin.password) {
+            return AuthResult.Error("Invalid Admin Credentials")
         }
-        if (adminUser.password != password) {
-            return AuthResult.Error("Invalid credentials. Please check your email and password.")
-        }
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(
+        // Guarantee admin@gmail.com is never left behind in Customer tables from any legacy state
+        dao.deleteCustomerByEmail(HIDDEN_ADMIN_EMAIL)
+        dao.deleteUserByEmail(HIDDEN_ADMIN_EMAIL)
+
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(
             current.copy(
-                activeUserId = adminUser.id,
+                activeUserId = demoAdmin.id,
                 activeRole = UserRole.ADMIN,
                 hasSeenWelcome = true
-            ).toEntity()
+            )
         )
         enforceAllExpiredSubscriptions()
-        return AuthResult.Success(adminUser)
+        return AuthResult.Success(demoAdmin)
     }
 
     // ==================== CUSTOMER AUTH (PART 1 + HIDDEN ADMIN HOOK) ====================
 
     suspend fun loginCustomer(email: String, password: String): AuthResult {
-        // Hidden Admin authentication check (never exposed in UI)
+        // 1. Check exact Admin email FIRST — never run Customer auth for admin@gmail.com
         authenticateHiddenAdminIfMatched(email, password)?.let { return it }
 
         val cleanEmail = email.trim()
@@ -252,13 +267,13 @@ class RideRepository(internal val dao: RedRouteDao) {
         if (!user.isActive) {
             return AuthResult.Error("This customer account has been deactivated by Administration.")
         }
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(
             current.copy(
                 activeUserId = user.id,
                 activeRole = UserRole.CUSTOMER,
                 hasSeenWelcome = true
-            ).toEntity()
+            )
         )
         return AuthResult.Success(user)
     }
@@ -270,6 +285,9 @@ class RideRepository(internal val dao: RedRouteDao) {
         password: String
     ): AuthResult {
         val cleanEmail = email.trim()
+        if (cleanEmail.equals(HIDDEN_ADMIN_EMAIL, ignoreCase = true)) {
+            return AuthResult.Error("This email cannot be used to register a customer account. Please sign in directly.")
+        }
         val existing = dao.findUserByEmail(cleanEmail)
         if (existing != null) {
             return AuthResult.Error("A demo account with this email already exists. Please sign in.")
@@ -317,13 +335,13 @@ class RideRepository(internal val dao: RedRouteDao) {
                 isRead = false
             ).toEntity()
         )
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(
             current.copy(
                 activeUserId = userId,
                 activeRole = UserRole.CUSTOMER,
                 hasSeenWelcome = true
-            ).toEntity()
+            )
         )
         return AuthResult.Success(newUser)
     }
@@ -331,7 +349,7 @@ class RideRepository(internal val dao: RedRouteDao) {
     // ==================== DRIVER AUTH & REGISTRATION (PART 2 + HIDDEN ADMIN HOOK) ====================
 
     suspend fun loginDriver(email: String, password: String): AuthResult {
-        // Hidden Admin authentication check (never exposed in UI)
+        // 1. Check exact Admin email FIRST — never run Driver auth for admin@gmail.com
         authenticateHiddenAdminIfMatched(email, password)?.let { return it }
 
         val cleanEmail = email.trim()
@@ -346,13 +364,13 @@ class RideRepository(internal val dao: RedRouteDao) {
         if (!user.isActive) {
             return AuthResult.Error("This driver account is currently suspended. Contact support for help.")
         }
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(
             current.copy(
                 activeUserId = user.id,
                 activeRole = UserRole.DRIVER,
                 hasSeenWelcome = true
-            ).toEntity()
+            )
         )
         enforceAllExpiredSubscriptions()
         return AuthResult.Success(user)
@@ -367,6 +385,9 @@ class RideRepository(internal val dao: RedRouteDao) {
         profilePhotoTag: String
     ): AuthResult {
         val cleanEmail = email.trim()
+        if (cleanEmail.equals(HIDDEN_ADMIN_EMAIL, ignoreCase = true)) {
+            return AuthResult.Error("This email cannot be used to register a driver account. Please sign in directly.")
+        }
         val existing = dao.findUserByEmail(cleanEmail)
         if (existing != null) {
             return AuthResult.Error("An account with $cleanEmail already exists. Please sign in instead.")
@@ -453,19 +474,22 @@ class RideRepository(internal val dao: RedRouteDao) {
                 isRead = false
             ).toEntity()
         )
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(
             current.copy(
                 activeUserId = userId,
                 activeRole = UserRole.DRIVER,
                 hasSeenWelcome = true
-            ).toEntity()
+            )
         )
         return AuthResult.Success(newUser)
     }
 
     suspend fun simulateForgotPassword(email: String): AuthResult {
         val cleanEmail = email.trim()
+        if (cleanEmail.equals(HIDDEN_ADMIN_EMAIL, ignoreCase = true)) {
+            return AuthResult.Error("No demo account registered with $cleanEmail.")
+        }
         val user = dao.findUserByEmail(cleanEmail)?.toDomain()
         if (user == null || user.role == UserRole.ADMIN) {
             return AuthResult.Error("No demo account registered with $cleanEmail.")
@@ -474,8 +498,8 @@ class RideRepository(internal val dao: RedRouteDao) {
     }
 
     suspend fun logout() {
-        val current = dao.getSessionOnce()?.toDomain() ?: UserSession()
-        dao.saveSession(current.copy(activeUserId = null, activeRole = null).toEntity())
+        val current = _liveSession.value ?: dao.getSessionOnce()?.toDomain() ?: UserSession()
+        persistSession(current.copy(activeUserId = null, activeRole = null))
     }
 
     // ==================== CUSTOMER PROFILE & VEHICLE SEARCH (PART 1 + PART 2 ACCESS CONTROL) ====================

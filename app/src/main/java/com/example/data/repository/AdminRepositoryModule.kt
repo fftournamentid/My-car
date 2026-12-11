@@ -80,8 +80,9 @@ class AdminRepositoryModule(
             val cancelledBookings = bookings.count { it.status == BookingStatus.CANCELLED }
             val activeSubs = subs.count { it.isCurrentlyValid(now) }
             val expiredSubs = subs.count { it.status == SubscriptionStatus.EXPIRED || (it.status == SubscriptionStatus.ACTIVE && it.endDate <= now) }
+            val validCustomers = customers.filterNot { it.email.equals(RideRepository.HIDDEN_ADMIN_EMAIL, ignoreCase = true) }
             AdminDashboardStats(
-                totalCustomers = customers.size,
+                totalCustomers = validCustomers.size,
                 totalDrivers = drivers.size,
                 verifiedDrivers = verifiedDrivers,
                 pendingDriverApprovals = pendingDrivers,
@@ -126,7 +127,9 @@ class AdminRepositoryModule(
         ) { customers, users, bookings ->
             val userMap = users.associateBy { it.id }
             val bookingsByCustomer = bookings.groupBy { it.customerId }
-            customers.map { cust ->
+            customers
+                .filterNot { it.email.equals(RideRepository.HIDDEN_ADMIN_EMAIL, ignoreCase = true) }
+                .map { cust ->
                 val list = bookingsByCustomer[cust.id].orEmpty()
                 CustomerAdminBundle(
                     customer = cust,

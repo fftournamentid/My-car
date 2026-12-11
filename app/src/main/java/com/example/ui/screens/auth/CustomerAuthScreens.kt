@@ -236,9 +236,9 @@ fun CustomerLoginScreen(
                                 text = "Sign In as Customer",
                                 onClick = {
                                     val validEmail = Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches()
-                                    val validPassword = password.length >= 6
+                                    val validPassword = password.isNotBlank()
                                     if (!validEmail) emailError = "Please enter a valid email address"
-                                    if (!validPassword) passwordError = "Password must be at least 6 characters"
+                                    if (!validPassword) passwordError = "Please enter your password"
                                     if (validEmail && validPassword) {
                                         onLogin(email.trim(), password)
                                     }

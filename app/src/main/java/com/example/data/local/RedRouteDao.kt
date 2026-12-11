@@ -41,6 +41,9 @@ interface RedRouteDao {
     @Update
     suspend fun updateUser(user: UserEntity)
 
+    @Query("DELETE FROM users WHERE LOWER(email) = LOWER(:email)")
+    suspend fun deleteUserByEmail(email: String)
+
     // Customers
     @Query("SELECT * FROM customers")
     fun observeCustomers(): Flow<List<CustomerEntity>>
@@ -62,6 +65,9 @@ interface RedRouteDao {
 
     @Update
     suspend fun updateCustomer(customer: CustomerEntity)
+
+    @Query("DELETE FROM customers WHERE LOWER(email) = LOWER(:email)")
+    suspend fun deleteCustomerByEmail(email: String)
 
     // Drivers
     @Query("SELECT * FROM drivers")

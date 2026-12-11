@@ -31,19 +31,23 @@ object DemoSeedData {
     private const val DAY_MS = 86_400_000L
     private const val HOUR_MS = 3_600_000L
 
+    /**
+     * Seeded local mock Admin account (kept strictly out of Customer/Driver DB tables).
+     * Never requires registration and is never displayed on the login screen.
+     */
+    val demoAdminAccount = User(
+        id = "usr_admin_01",
+        email = "admin@gmail.com",
+        password = "123456",
+        fullName = "RedRoute Admin",
+        phone = "+91 1800-555-0199",
+        role = UserRole.ADMIN,
+        profilePhotoTag = "admin_shield",
+        isActive = true,
+        createdAt = now - 180 * DAY_MS
+    )
+
     val demoUsers = listOf(
-        // Hidden Admin account (Demo testing only — never shown on login screen)
-        User(
-            id = "usr_admin_01",
-            email = "admin@gmail.com",
-            password = "123456",
-            fullName = "RedRoute Admin",
-            phone = "+91 1800-555-0199",
-            role = UserRole.ADMIN,
-            profilePhotoTag = "admin_shield",
-            isActive = true,
-            createdAt = now - 180 * DAY_MS
-        ),
         User(
             id = "usr_cust_01",
             email = "customer@demo.com",

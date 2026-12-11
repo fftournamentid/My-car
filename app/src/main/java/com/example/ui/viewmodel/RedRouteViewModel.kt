@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -92,7 +93,7 @@ class RedRouteViewModel(
 
     val session: StateFlow<UserSession> = repository.session.stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
+        started = SharingStarted.Eagerly,
         initialValue = UserSession()
     )
 
@@ -107,7 +108,7 @@ class RedRouteViewModel(
     val activeCustomer: StateFlow<Customer?> = session
         .flatMapLatest { s ->
             val uid = s.activeUserId
-            if (uid != null) repository.observeCustomerForUser(uid) else flowOf(null)
+            if (uid != null && s.activeRole == UserRole.CUSTOMER) repository.observeCustomerForUser(uid) else flowOf(null)
         }
         .stateIn(
             scope = viewModelScope,
@@ -212,7 +213,7 @@ class RedRouteViewModel(
     val activeDriver: StateFlow<Driver?> = session
         .flatMapLatest { s ->
             val uid = s.activeUserId
-            if (uid != null) repository.observeDriverForUser(uid) else flowOf(null)
+            if (uid != null && s.activeRole == UserRole.DRIVER) repository.observeDriverForUser(uid) else flowOf(null)
         }
         .stateIn(
             scope = viewModelScope,
@@ -405,6 +406,7 @@ class RedRouteViewModel(
             delay(250)
             when (val result = repository.loginCustomer(email, password)) {
                 is AuthResult.Success -> {
+                    session.first { it.activeUserId == result.user.id && it.activeRole == result.user.role }
                     _authUiState.update { it.copy(isLoading = false) }
                     onSuccess(result.user.role)
                 }
@@ -427,6 +429,7 @@ class RedRouteViewModel(
             delay(250)
             when (val result = repository.registerCustomer(fullName, email, phone, password)) {
                 is AuthResult.Success -> {
+                    session.first { it.activeUserId == result.user.id && it.activeRole == result.user.role }
                     _authUiState.update { it.copy(isLoading = false) }
                     onSuccess()
                 }
@@ -443,6 +446,7 @@ class RedRouteViewModel(
             delay(250)
             when (val result = repository.loginDriver(email, password)) {
                 is AuthResult.Success -> {
+                    session.first { it.activeUserId == result.user.id && it.activeRole == result.user.role }
                     _authUiState.update { it.copy(isLoading = false) }
                     onSuccess(result.user.role)
                 }
@@ -467,6 +471,7 @@ class RedRouteViewModel(
             delay(250)
             when (val result = repository.registerDriver(fullName, email, password, phone, address, profilePhotoTag)) {
                 is AuthResult.Success -> {
+                    session.first { it.activeUserId == result.user.id && it.activeRole == result.user.role }
                     _authUiState.update { it.copy(isLoading = false) }
                     onSuccess()
                 }
@@ -501,6 +506,7 @@ class RedRouteViewModel(
         simulationJob?.cancel()
         viewModelScope.launch {
             repository.logout()
+            session.first { it.activeUserId == null && it.activeRole == null }
             onLoggedOut()
         }
     }
