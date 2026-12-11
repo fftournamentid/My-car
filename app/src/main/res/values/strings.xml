@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">RedRoute</string>
+    <string name="app_tagline">Fast, safe city rides on your schedule</string>
+    <string name="demo_mode_badge">Demo Mode • Simulated Data</string>
+    <string name="welcome_title">Move across the city with confidence</string>
+    <string name="welcome_subtitle">Instant bikes, autos, and comfortable cars with verified demo drivers and upfront fares.</string>
+    <string name="get_started">Get Started</string>
+    <string name="choose_role_title">Choose Your Experience</string>
+    <string name="choose_role_subtitle">Select how you would like to continue in RedRoute</string>
+    <string name="role_customer">Continue as Customer</string>
+    <string name="role_customer_desc">Book bikes, autos &amp; cars with instant fare estimates</string>
+    <string name="role_driver">Continue as Driver</string>
+    <string name="role_driver_desc">Accept ride requests, track earnings &amp; manage trips</string>
+    <string name="role_admin">Admin Login</string>
+    <string name="role_admin_desc">Manage drivers, fleet approvals, bookings &amp; analytics</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_bookings">My Bookings</string>
+    <string name="nav_chat">Chat</string>
+    <string name="nav_notifications">Alerts</string>
+    <string name="nav_profile">Profile</string>
+    <string name="cd_app_logo">RedRoute brand logo</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_profile_avatar">Customer profile avatar</string>
+    <string name="cd_swap_locations">Swap pickup and destination</string>
+</resources>

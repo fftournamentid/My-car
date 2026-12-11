@@ -1,0 +1,6 @@
+{
+  "name": "RedRoute",
+  "description": "Ride booking demo application with Customer Mode, vehicle search, live booking simulation, driver chat, and local Room persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
